@@ -120,7 +120,7 @@ export default function App() {
           if (payload.status) setStatus(payload.status);
           if (payload.metrics) setMetrics(payload.metrics);
           setLastUpdated(new Date().toLocaleTimeString());
-          setSecondsUntilNextSync(5); // Reset sync countdown
+          setSecondsUntilNextSync(120); // Reset sync countdown
         } catch (e) {
           console.error('Error parsing SSE event:', e);
         }
@@ -130,14 +130,14 @@ export default function App() {
         es.close();
       };
     } catch (err) {
-      console.warn('SSE not supported or failed to connect, relying on 5s polling loop');
+      console.warn('SSE not supported or failed to connect, relying on 2min polling loop');
     }
 
-    // 2. Guaranteed 5-second dynamic polling loop
+    // 2. Guaranteed 2-minute dynamic polling loop
     const pollingInterval = setInterval(() => {
       loadInitialData();
-      setSecondsUntilNextSync(5);
-    }, 5000);
+      setSecondsUntilNextSync(120);
+    }, 120000);
 
     // 3. Countdown tick every 1 second
     const countdownInterval = setInterval(() => {
@@ -216,8 +216,13 @@ export default function App() {
   };
 
   const handleRelocateProduct = async (id: string, alertId?: string) => {
-    if (alertId) {
-      await relocateAlert(alertId);
+    const targetAlertId = alertId || id;
+    if (targetAlertId) {
+      try {
+        await relocateAlert(targetAlertId);
+      } catch (err) {
+        console.error('Failed to relocate alert:', err);
+      }
     }
     await loadInitialData();
   };
@@ -345,6 +350,8 @@ export default function App() {
                 sensors={sensors}
                 onResolveAlert={handleResolveAlert}
                 onResolveAllAlerts={handleResolveAllAlerts}
+                onRelocateProduct={handleRelocateProduct}
+                onRestockProduct={handleRestockProduct}
                 onSimulateAction={handleSimulateAction}
               />
             )}

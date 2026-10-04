@@ -1,19 +1,20 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { Product, SensorData, Alert, SystemStatus, AIModulesStatus } from '../src/types/index.js';
+import type { Product, SensorData, Alert, SystemStatus, AIModulesStatus, ShelfSnapshot } from '../src/types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../data');
 const DB_FILE = path.join(DATA_DIR, 'smart_shelf_db.json');
 
-import { SEED_PRODUCTS, SEED_SENSORS, SEED_ALERTS } from './seedData.js';
+import { SEED_PRODUCTS, SEED_SENSORS, SEED_ALERTS, SEED_SNAPSHOTS } from './seedData.js';
 
 export interface DatabaseSchema {
   products: Product[];
   sensors: Record<string, SensorData>;
   alerts: Alert[];
+  snapshots?: ShelfSnapshot[];
   ai_modules: AIModulesStatus;
   hardware_online: boolean;
   last_heartbeat: string;
@@ -22,6 +23,7 @@ export interface DatabaseSchema {
 const DEFAULT_PRODUCTS: Product[] = SEED_PRODUCTS;
 const DEFAULT_SENSORS: Record<string, SensorData> = SEED_SENSORS;
 const DEFAULT_ALERTS: Alert[] = SEED_ALERTS;
+const DEFAULT_SNAPSHOTS: ShelfSnapshot[] = SEED_SNAPSHOTS;
 
 class Database {
   private data: DatabaseSchema;
@@ -59,6 +61,7 @@ class Database {
             products: parsed.products || DEFAULT_PRODUCTS,
             sensors: parsed.sensors || DEFAULT_SENSORS,
             alerts: dedupedAlerts,
+            snapshots: parsed.snapshots || DEFAULT_SNAPSHOTS,
             ai_modules: parsed.ai_modules || {
               product_recognition: true,
               low_stock_predictor: true,
@@ -79,6 +82,7 @@ class Database {
       products: DEFAULT_PRODUCTS,
       sensors: DEFAULT_SENSORS,
       alerts: DEFAULT_ALERTS,
+      snapshots: DEFAULT_SNAPSHOTS,
       ai_modules: {
         product_recognition: true,
         low_stock_predictor: true,
@@ -186,8 +190,21 @@ class Database {
     if (idx === -1) return false;
     const removed = this.data.products[idx];
     this.data.products.splice(idx, 1);
-    // Remove active alerts for this product
-    this.data.alerts = this.data.alerts.filter((a) => a.product_id !== id);
+    
+    // Remove active and resolved alerts for this product or shelf
+    this.data.alerts = this.data.alerts.filter(
+      (a) => a.product_id !== id && a.product_name !== removed.name && a.shelf_id !== removed.shelf_position
+    );
+
+    // Reset sensor for that shelf so it doesn't trigger ghost alerts
+    if (this.data.sensors[removed.shelf_position]) {
+      this.data.sensors[removed.shelf_position].load_cell_weight_g = 0;
+      this.data.sensors[removed.shelf_position].ir_sensor_state = false;
+      this.data.sensors[removed.shelf_position].cam_detected_label = 'Empty Shelf';
+      this.data.sensors[removed.shelf_position].cam_confidence = 1.0;
+      this.data.sensors[removed.shelf_position].timestamp = new Date().toISOString();
+    }
+
     this.save();
     return true;
   }
@@ -293,8 +310,119 @@ class Database {
     if (!alert) return null;
     alert.status = 'RESOLVED';
     alert.resolved_at = new Date().toISOString();
+
+    // If TAMPERING alert on a shelf, stabilize the load cell weight back to expected nominal
+    if (alert.alert_type === 'TAMPERING' && alert.shelf_id) {
+      const prod = this.getProductByShelf(alert.shelf_id);
+      if (prod && this.data.sensors[alert.shelf_id]) {
+        this.data.sensors[alert.shelf_id].load_cell_weight_g = prod.current_stock * prod.expected_weight_g;
+        this.data.sensors[alert.shelf_id].timestamp = new Date().toISOString();
+      }
+    }
+
+    // If MISPLACED alert on a shelf, stabilize camera label back to expected product
+    if (alert.alert_type === 'MISPLACED' && alert.shelf_id) {
+      const prod = this.getProductByShelf(alert.shelf_id);
+      if (prod && this.data.sensors[alert.shelf_id]) {
+        this.data.sensors[alert.shelf_id].cam_detected_label = prod.name;
+        this.data.sensors[alert.shelf_id].cam_confidence = 0.98;
+        this.data.sensors[alert.shelf_id].timestamp = new Date().toISOString();
+      }
+    }
+
     this.save();
     return alert;
+  }
+
+  public relocateAlert(id: string): { success: boolean; alert?: Alert; message?: string } {
+    const alert = this.data.alerts.find((a) => a.id === id);
+    if (!alert) return { success: false, message: 'Alert not found' };
+
+    alert.status = 'RESOLVED';
+    alert.resolved_at = new Date().toISOString();
+
+    // 1. Reset sensor on the shelf where the item was misplaced (alert.shelf_id)
+    const shelfProduct = this.getProductByShelf(alert.shelf_id);
+    if (shelfProduct) {
+      const nominalWeight = shelfProduct.current_stock * shelfProduct.expected_weight_g;
+      this.data.sensors[alert.shelf_id] = {
+        ...(this.data.sensors[alert.shelf_id] || {
+          id: `sensor-${shelfProduct.id}`,
+          shelf_id: alert.shelf_id,
+          device_mac: '24:6F:28:B2:1A:00',
+          hardware_battery_pct: 95,
+          hardware_online: true,
+        }),
+        ir_sensor_state: shelfProduct.current_stock > 0,
+        load_cell_weight_g: nominalWeight,
+        cam_detected_label: shelfProduct.name,
+        cam_confidence: 0.98,
+        timestamp: new Date().toISOString(),
+      };
+    }
+
+    // 2. Identify the misplaced item and return it to its correct shelf
+    let misplacedProd: Product | undefined;
+    if (alert.product_id) {
+      misplacedProd = this.getProductById(alert.product_id);
+    }
+    if (!misplacedProd && alert.metadata?.detected_product) {
+      misplacedProd = this.data.products.find(
+        (p) => p.name.toLowerCase() === alert.metadata!.detected_product!.toLowerCase()
+      );
+    }
+    if (!misplacedProd && alert.product_name) {
+      misplacedProd = this.data.products.find(
+        (p) => p.name.toLowerCase() === alert.product_name.toLowerCase()
+      );
+    }
+
+    if (misplacedProd) {
+      // Increment/replenish on correct shelf if depleted
+      if (misplacedProd.current_stock < misplacedProd.max_capacity) {
+        misplacedProd.current_stock = Math.min(misplacedProd.max_capacity, misplacedProd.current_stock + 1);
+        misplacedProd.updated_at = new Date().toISOString();
+      }
+
+      // Update sensor on the relocated product's own shelf
+      const targetShelf = misplacedProd.shelf_position;
+      const targetNominalWeight = misplacedProd.current_stock * misplacedProd.expected_weight_g;
+      if (this.data.sensors[targetShelf]) {
+        this.data.sensors[targetShelf].cam_detected_label = misplacedProd.name;
+        this.data.sensors[targetShelf].cam_confidence = 0.98;
+        this.data.sensors[targetShelf].load_cell_weight_g = targetNominalWeight;
+        this.data.sensors[targetShelf].ir_sensor_state = misplacedProd.current_stock > 0;
+        this.data.sensors[targetShelf].timestamp = new Date().toISOString();
+      }
+    }
+
+    // 3. Resolve any related misplaced alerts for this shelf or product
+    for (const a of this.data.alerts) {
+      if (
+        a.status === 'ACTIVE' &&
+        a.alert_type === 'MISPLACED' &&
+        (a.shelf_id === alert.shelf_id || (misplacedProd && a.product_id === misplacedProd.id))
+      ) {
+        a.status = 'RESOLVED';
+        a.resolved_at = new Date().toISOString();
+      }
+    }
+
+    // 4. Record a snapshot in history
+    this.createSnapshot({
+      shelf_id: alert.shelf_id,
+      product_name: shelfProduct ? shelfProduct.name : alert.product_name,
+      product_id: shelfProduct ? shelfProduct.id : alert.product_id,
+      stock_count: shelfProduct ? shelfProduct.current_stock : 20,
+      max_capacity: shelfProduct ? shelfProduct.max_capacity : 20,
+      weight_g: shelfProduct ? shelfProduct.current_stock * shelfProduct.expected_weight_g : 1000,
+      confidence: 0.99,
+      status: 'VERIFIED',
+      notes: `Misplaced ${misplacedProd ? misplacedProd.name : 'product'} relocated to correct shelf. Nominal state restored.`,
+    });
+
+    this.save();
+    return { success: true, alert };
   }
 
   public resolveAllAlerts(): number {
@@ -307,8 +435,79 @@ class Database {
         count++;
       }
     }
+    // Also stabilize all sensor tamper weights to nominal
+    for (const prod of this.data.products) {
+      if (this.data.sensors[prod.shelf_position]) {
+        this.data.sensors[prod.shelf_position].load_cell_weight_g = prod.current_stock * prod.expected_weight_g;
+        this.data.sensors[prod.shelf_position].cam_detected_label = prod.name;
+        this.data.sensors[prod.shelf_position].cam_confidence = 0.98;
+      }
+    }
     this.save();
     return count;
+  }
+
+  // SNAPSHOT HISTORY FOR SHELF CAM
+  public getSnapshots(shelfId?: string): ShelfSnapshot[] {
+    const snaps = this.data.snapshots || [];
+    if (!shelfId) return [...snaps].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    return snaps
+      .filter((s) => s.shelf_id === shelfId || s.shelf_id.toLowerCase().includes(shelfId.toLowerCase()))
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }
+
+  public createSnapshot(snapshot: Partial<ShelfSnapshot>): ShelfSnapshot {
+    if (!this.data.snapshots) {
+      this.data.snapshots = [...SEED_SNAPSHOTS];
+    }
+    const newSnap: ShelfSnapshot = {
+      id: snapshot.id || `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      shelf_id: snapshot.shelf_id || 'Aisle 1 · Rack A',
+      product_name: snapshot.product_name || 'Shelf Item',
+      product_id: snapshot.product_id,
+      timestamp: snapshot.timestamp || new Date().toISOString(),
+      stock_count: snapshot.stock_count ?? 18,
+      max_capacity: snapshot.max_capacity ?? 20,
+      weight_g: snapshot.weight_g ?? 1000,
+      confidence: snapshot.confidence ?? 0.98,
+      status: snapshot.status || 'VERIFIED',
+      notes: snapshot.notes || 'Snapshot captured and verified.',
+      image_url: snapshot.image_url,
+      image_base64: snapshot.image_base64,
+      cam_ip: snapshot.cam_ip,
+    };
+    this.data.snapshots.unshift(newSnap);
+    if (this.data.snapshots.length > 50) {
+      this.data.snapshots = this.data.snapshots.slice(0, 50);
+    }
+    this.save();
+    return newSnap;
+  }
+
+  public updateShelfCamConfig(shelfId: string, ipAddress: string, streamUrl?: string): SensorData | undefined {
+    let current = this.data.sensors[shelfId];
+    if (!current) {
+      current = {
+        id: `sensor-${Date.now().toString().slice(-4)}`,
+        shelf_id: shelfId,
+        ir_sensor_state: true,
+        load_cell_weight_g: 0,
+        cam_detected_label: 'Configured Camera',
+        cam_confidence: 0.95,
+        timestamp: new Date().toISOString(),
+        device_mac: '24:6F:28:B2:1A:00',
+        hardware_battery_pct: 95,
+        hardware_online: true,
+      };
+      this.data.sensors[shelfId] = current;
+    }
+    current.shelf_cam_ip = ipAddress;
+    if (streamUrl) {
+      current.stream_url = streamUrl;
+    }
+    current.timestamp = new Date().toISOString();
+    this.save();
+    return current;
   }
 
   // AI & HARDWARE STATUS
@@ -316,13 +515,13 @@ class Database {
     const now = new Date();
     const lastHb = new Date(this.data.last_heartbeat);
     const diffSeconds = (now.getTime() - lastHb.getTime()) / 1000;
-    // Hardware considered offline if manual toggle is false or last ping > 15s
-    const isOnline = this.data.hardware_online && diffSeconds < 20;
+    // Hardware considered offline if manual toggle is false or last ping > 4 min (2x of 2min interval)
+    const isOnline = this.data.hardware_online && diffSeconds < 240;
 
     return {
       hardware_online: isOnline,
       last_heartbeat: this.data.last_heartbeat,
-      ping_interval_ms: 5000,
+      ping_interval_ms: 120000,
       ai_modules: { ...this.data.ai_modules },
       active_sensors_count: Object.keys(this.data.sensors).length,
       server_time: now.toISOString(),

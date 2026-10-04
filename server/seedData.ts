@@ -1,11 +1,12 @@
 import { fileURLToPath } from 'url';
 import path from 'path';
-import type { Product, SensorData, Alert, AIModulesStatus } from '../src/types/index.js';
+import type { Product, SensorData, Alert, AIModulesStatus, ShelfSnapshot } from '../src/types/index.js';
 
 export interface DatabaseSchema {
   products: Product[];
   sensors: Record<string, SensorData>;
   alerts: Alert[];
+  snapshots?: ShelfSnapshot[];
   ai_modules: AIModulesStatus;
   hardware_online: boolean;
   last_heartbeat: string;
@@ -245,3 +246,112 @@ export const SEED_ALERTS: Alert[] = [
     },
   },
 ];
+
+export const SEED_SNAPSHOTS: ShelfSnapshot[] = [
+  {
+    id: 'snap-milk-01',
+    shelf_id: 'Aisle 1 · Rack A',
+    product_name: 'Milk',
+    product_id: 'milk',
+    timestamp: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
+    stock_count: 18,
+    max_capacity: 20,
+    weight_g: 18900,
+    confidence: 0.98,
+    status: 'OPTIMAL',
+    notes: 'YOLOv8 detected 18 units in 2 rows. Optical bounding boxes verified against load cell weight (18.9 kg).',
+    image_url: '/src/assets/images/shelf_prod_milk_1790616054203.jpg',
+    cam_ip: '192.168.1.181',
+  },
+  {
+    id: 'snap-milk-02',
+    shelf_id: 'Aisle 1 · Rack A',
+    product_name: 'Milk',
+    product_id: 'milk',
+    timestamp: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
+    stock_count: 20,
+    max_capacity: 20,
+    weight_g: 21000,
+    confidence: 0.99,
+    status: 'RESTOCKED',
+    notes: 'Morning restock verified by ESP32-Cam optical vision. Full shelf capacity reached.',
+    image_url: '/src/assets/images/shelf_prod_milk_1790616054203.jpg',
+    cam_ip: '192.168.1.181',
+  },
+  {
+    id: 'snap-biscuits-01',
+    shelf_id: 'Aisle 3 · Rack B',
+    product_name: 'Biscuits',
+    product_id: 'biscuits',
+    timestamp: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+    stock_count: 4,
+    max_capacity: 20,
+    weight_g: 2000,
+    confidence: 0.94,
+    status: 'LOW_STOCK',
+    notes: 'Stock depleted to 4 packs. Automated low stock alert sent to inventory console.',
+    image_url: '/src/assets/images/shelf_prod_cereal_1790616089979.jpg',
+    cam_ip: '192.168.1.182',
+  },
+  {
+    id: 'snap-shampoo-01',
+    shelf_id: 'Aisle 4 · Rack C',
+    product_name: 'Shampoo',
+    product_id: 'shampoo',
+    timestamp: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+    stock_count: 1,
+    max_capacity: 20,
+    weight_g: 450,
+    confidence: 0.91,
+    status: 'CRITICAL',
+    notes: 'Only 1 bottle remaining on Aisle 4. Restock dispatch recommended.',
+    image_url: '/src/assets/images/shelf_prod_oil_1790616079016.jpg',
+    cam_ip: '192.168.1.183',
+  },
+  {
+    id: 'snap-rice-01',
+    shelf_id: 'Aisle 2 · Rack A',
+    product_name: 'Rice',
+    product_id: 'rice',
+    timestamp: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    stock_count: 15,
+    max_capacity: 20,
+    weight_g: 15000,
+    confidence: 0.96,
+    status: 'VERIFIED',
+    notes: 'Load cell sensor calibrated with ESP32-Cam optical label matching. 15 bags detected.',
+    image_url: '/src/assets/images/shelf_prod_cereal_1790616089979.jpg',
+    cam_ip: '192.168.1.184',
+  },
+  {
+    id: 'snap-juice-01',
+    shelf_id: 'Aisle 5 · Rack B',
+    product_name: 'Juice',
+    product_id: 'juice',
+    timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    stock_count: 10,
+    max_capacity: 20,
+    weight_g: 6000,
+    confidence: 0.97,
+    status: 'OPTIMAL',
+    notes: 'Juice bottles in orderly column alignment. Zero occlusions detected.',
+    image_url: '/src/assets/images/shelf_prod_coffee_1790616067677.jpg',
+    cam_ip: '192.168.1.185',
+  },
+  {
+    id: 'snap-soap-01',
+    shelf_id: 'Aisle 6 · Rack A',
+    product_name: 'Soap',
+    product_id: 'soap',
+    timestamp: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
+    stock_count: 7,
+    max_capacity: 20,
+    weight_g: 1050,
+    confidence: 0.98,
+    status: 'LOW_STOCK',
+    notes: 'Soap stock hit reorder threshold (7 units). Supplier batch queued.',
+    image_url: '/src/assets/images/shelf_prod_oil_1790616079016.jpg',
+    cam_ip: '192.168.1.186',
+  },
+];
+

@@ -22,6 +22,8 @@ interface AlertsViewProps {
   sensors: Record<string, SensorData>;
   onResolveAlert: (id: string) => Promise<void>;
   onResolveAllAlerts: () => Promise<void>;
+  onRelocateProduct?: (id: string, alertId?: string) => Promise<void>;
+  onRestockProduct?: (id: string, alertId?: string) => Promise<void>;
   onSimulateAction: (action: string, shelf_id?: string, extra?: any) => void;
 }
 
@@ -31,6 +33,8 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   sensors,
   onResolveAlert,
   onResolveAllAlerts,
+  onRelocateProduct,
+  onRestockProduct,
   onSimulateAction,
 }) => {
   const [filterType, setFilterType] = useState<string>('all');
@@ -351,13 +355,41 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                     </div>
 
                     {isActive ? (
-                      <button
-                        type="button"
-                        onClick={() => onResolveAlert(alert.id)}
-                        className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-xs font-mono text-cyan-300 hover:text-cyan-200 transition-colors"
-                      >
-                        Resolve Anomaly
-                      </button>
+                      <div className="flex items-center gap-2 flex-wrap justify-end">
+                        {isMisplaced && onRelocateProduct && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onRelocateProduct(alert.product_id || alert.id, alert.id);
+                            }}
+                            className="rounded-lg bg-purple-950 hover:bg-purple-900 border border-purple-500/50 px-3 py-1.5 text-xs font-mono text-purple-200 hover:text-white transition-colors flex items-center gap-1 shadow-sm"
+                            title="Relocate misplaced item back to its correct shelf"
+                          >
+                            🗺️ Relocate to Correct Shelf
+                          </button>
+                        )}
+
+                        {isLowStock && onRestockProduct && alert.product_id && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onRestockProduct(alert.product_id!, alert.id);
+                            }}
+                            className="rounded-lg bg-amber-950 hover:bg-amber-900 border border-amber-500/50 px-3 py-1.5 text-xs font-mono text-amber-200 hover:text-white transition-colors flex items-center gap-1 shadow-sm"
+                            title="Restock product to full capacity"
+                          >
+                            ⚡ Restock
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onResolveAlert(alert.id)}
+                          className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-xs font-mono text-cyan-300 hover:text-cyan-200 transition-colors"
+                        >
+                          Resolve Anomaly
+                        </button>
+                      </div>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-xs text-emerald-400 font-mono">
                         <CheckCircle2 className="h-3.5 w-3.5" />

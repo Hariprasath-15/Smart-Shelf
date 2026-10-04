@@ -69,11 +69,11 @@ export const AIStatusPanel: React.FC<AIStatusPanelProps> = ({
           <span className="text-xs text-slate-500">· Click card to toggle engine</span>
         </div>
 
-        {/* 5-second Refresh Stream Heartbeat & Cloud Sync */}
+        {/* 2-minute Refresh Stream Heartbeat & Cloud Sync */}
         <div className="flex items-center gap-3 text-xs">
           <div className="flex items-center gap-1.5 text-slate-400 font-mono">
-            <RefreshCw className="h-3.5 w-3.5 animate-spin text-cyan-400 [animation-duration:5s]" />
-            <span>5s Loop:</span>
+            <RefreshCw className="h-3.5 w-3.5 animate-spin text-cyan-400 [animation-duration:120s]" />
+            <span>2min Loop:</span>
             <span className="font-bold text-cyan-400">{secondsUntilNextSync}s</span>
           </div>
 

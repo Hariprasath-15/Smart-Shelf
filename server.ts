@@ -188,26 +188,116 @@ app.post('/api/products/:id/restock', (req: Request, res: Response) => {
 });
 
 app.post('/api/alerts/:id/relocate', (req: Request, res: Response) => {
-  const alert = db.getAlerts().find(a => a.id === req.params.id);
+  const result = db.relocateAlert(req.params.id);
+  if (!result.success) return res.status(404).json({ error: result.message || 'Alert not found' });
+  
+  // Broadcast update immediately via SSE
+  iotEvents.emit('sensor_tick', {
+    timestamp: new Date().toISOString(),
+    sensors: db.getSensors(),
+    products: db.getProducts(),
+    alerts: db.getAlerts(),
+    status: db.getSystemStatus(),
+  });
+  
+  res.json({ success: true, alert: result.alert });
+});
+
+app.post('/api/alerts/:id/resolve', (req: Request, res: Response) => {
+  const alert = db.resolveAlert(req.params.id);
   if (!alert) return res.status(404).json({ error: 'Alert not found' });
-  db.resolveAlert(alert.id);
-  // Restore sensor nominal
-  if (alert.product_id) {
-    const prod = db.getProductById(alert.product_id);
-    if (prod) {
-      db.updateSensorData(prod.shelf_position, {
-        cam_detected_label: prod.name,
-        cam_confidence: 0.97,
-      });
-    }
-  }
-  res.json({ success: true });
+
+  // Broadcast update immediately via SSE
+  iotEvents.emit('sensor_tick', {
+    timestamp: new Date().toISOString(),
+    sensors: db.getSensors(),
+    products: db.getProducts(),
+    alerts: db.getAlerts(),
+    status: db.getSystemStatus(),
+  });
+
+  res.json(alert);
+});
+
+app.post('/api/alerts/resolve-all', (_req: Request, res: Response) => {
+  const count = db.resolveAllAlerts();
+
+  // Broadcast update immediately via SSE
+  iotEvents.emit('sensor_tick', {
+    timestamp: new Date().toISOString(),
+    sensors: db.getSensors(),
+    products: db.getProducts(),
+    alerts: db.getAlerts(),
+    status: db.getSystemStatus(),
+  });
+
+  res.json({ success: true, count });
 });
 
 app.delete('/api/products/:id', (req: Request, res: Response) => {
   const success = db.deleteProduct(req.params.id);
   if (!success) return res.status(404).json({ error: 'Product not found' });
+
+  // Broadcast update immediately via SSE
+  iotEvents.emit('sensor_tick', {
+    timestamp: new Date().toISOString(),
+    sensors: db.getSensors(),
+    products: db.getProducts(),
+    alerts: db.getAlerts(),
+    status: db.getSystemStatus(),
+  });
+
   res.json({ success: true, id: req.params.id });
+});
+
+// Shelf Cam IP Config & Snapshot History Endpoints
+app.get('/api/shelf-cam/history', (req: Request, res: Response) => {
+  const shelfId = req.query.shelf_id as string | undefined;
+  res.json(db.getSnapshots(shelfId));
+});
+
+app.get('/api/shelf-cam/history/:shelfId', (req: Request, res: Response) => {
+  res.json(db.getSnapshots(decodeURIComponent(req.params.shelfId)));
+});
+
+app.post('/api/shelf-cam/snapshot', (req: Request, res: Response) => {
+  const { shelf_id, product_name, product_id, stock_count, max_capacity, weight_g, confidence, status, notes, image_url, image_base64, cam_ip } = req.body;
+  if (!shelf_id) return res.status(400).json({ error: 'shelf_id is required' });
+
+  const newSnap = db.createSnapshot({
+    shelf_id,
+    product_name,
+    product_id,
+    stock_count: stock_count !== undefined ? Number(stock_count) : undefined,
+    max_capacity: max_capacity !== undefined ? Number(max_capacity) : undefined,
+    weight_g: weight_g !== undefined ? Number(weight_g) : undefined,
+    confidence: confidence !== undefined ? Number(confidence) : undefined,
+    status,
+    notes,
+    image_url,
+    image_base64,
+    cam_ip,
+  });
+
+  res.json({ success: true, snapshot: newSnap });
+});
+
+app.post('/api/shelf-cam/config', (req: Request, res: Response) => {
+  const { shelf_id, ip_address, stream_url } = req.body;
+  if (!shelf_id) return res.status(400).json({ error: 'shelf_id is required' });
+
+  const updatedSensor = db.updateShelfCamConfig(shelf_id, ip_address, stream_url);
+  if (!updatedSensor) return res.status(404).json({ error: 'Shelf sensor not found' });
+
+  iotEvents.emit('sensor_tick', {
+    timestamp: new Date().toISOString(),
+    sensors: db.getSensors(),
+    products: db.getProducts(),
+    alerts: db.getAlerts(),
+    status: db.getSystemStatus(),
+  });
+
+  res.json({ success: true, sensor: updatedSensor });
 });
 
 // 4. Sensors & Real Hardware Payloads

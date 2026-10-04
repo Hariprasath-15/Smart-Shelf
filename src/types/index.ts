@@ -24,6 +24,7 @@ export interface SensorData {
   device_mac: string;
   hardware_battery_pct: number;
   hardware_online: boolean;
+  shelf_cam_ip?: string;
   live_image_base64?: string;
   stream_url?: string;
   yolo_count?: number;
@@ -32,6 +33,23 @@ export interface SensorData {
     confidence: number;
     bbox?: [number, number, number, number]; // [ymin, xmin, ymax, xmax] normalized (0-1000) or pixels
   }>;
+}
+
+export interface ShelfSnapshot {
+  id: string;
+  shelf_id: string;
+  product_name: string;
+  product_id?: string;
+  timestamp: string;
+  stock_count: number;
+  max_capacity: number;
+  weight_g: number;
+  confidence: number;
+  status: 'OPTIMAL' | 'LOW_STOCK' | 'CRITICAL' | 'MISPLACED' | 'RESTOCKED' | 'VERIFIED' | 'TAMPERING';
+  notes?: string;
+  image_url?: string;
+  image_base64?: string;
+  cam_ip?: string;
 }
 
 export type AlertType = 'LOW_STOCK' | 'MISPLACED' | 'TAMPERING' | 'OFFLINE';

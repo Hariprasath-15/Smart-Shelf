@@ -183,7 +183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/40 p-3 rounded-lg border border-slate-800">
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-white">Live Smart Shelf Monitor</span>
-              <span className="text-xs text-slate-500">· Telemetry updates every 5s</span>
+              <span className="text-xs text-slate-500">· Telemetry updates every 2min (120s)</span>
             </div>
 
             <div className="flex items-center gap-2">

@@ -12,10 +12,10 @@ class IoTSimulator {
     if (this.isRunning) return;
     this.isRunning = true;
 
-    // Run every 5 seconds to simulate real-world IoT sensor heartbeat
+    // Run every 2 minutes (120,000ms) to simulate real-world IoT sensor heartbeat
     this.intervalHandle = setInterval(() => {
       this.tick();
-    }, 5000);
+    }, 120000);
   }
 
   public stop() {

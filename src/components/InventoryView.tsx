@@ -108,7 +108,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         image_url: PRESET_IMAGES[0].url,
       });
     } catch (err: any) {
-      alert(`Error creating product: ${err.message}`);
+      console.error('Error creating product:', err);
     }
   };
 
@@ -127,7 +127,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       });
       setEditingProduct(null);
     } catch (err: any) {
-      alert(`Error updating product: ${err.message}`);
+      console.error('Error updating product:', err);
     }
   };
 
@@ -137,7 +137,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       await onDeleteProduct(deletingProductId);
       setDeletingProductId(null);
     } catch (err: any) {
-      alert(`Error deleting product: ${err.message}`);
+      console.error('Error deleting product:', err);
+      setDeletingProductId(null);
     }
   };
 

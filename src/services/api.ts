@@ -1,4 +1,4 @@
-import type { Product, SensorData, Alert, SystemStatus, DashboardMetrics, AIModulesStatus } from '../types/index.js';
+import type { Product, SensorData, Alert, SystemStatus, DashboardMetrics, AIModulesStatus, ShelfSnapshot } from '../types/index.js';
 
 export async function fetchProducts(): Promise<Product[]> {
   const res = await fetch('/api/products');
@@ -139,3 +139,31 @@ export async function triggerSimulationAction(action: string, shelf_id?: string,
   if (!res.ok) throw new Error('Failed to execute simulation action');
   return res.json();
 }
+
+export async function fetchShelfSnapshots(shelfId?: string): Promise<ShelfSnapshot[]> {
+  const url = shelfId ? `/api/shelf-cam/history/${encodeURIComponent(shelfId)}` : '/api/shelf-cam/history';
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Failed to fetch shelf snapshots');
+  return res.json();
+}
+
+export async function createShelfSnapshot(snapshotData: Partial<ShelfSnapshot>): Promise<{ success: boolean; snapshot: ShelfSnapshot }> {
+  const res = await fetch('/api/shelf-cam/snapshot', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(snapshotData),
+  });
+  if (!res.ok) throw new Error('Failed to save shelf snapshot');
+  return res.json();
+}
+
+export async function saveShelfCamConfig(shelfId: string, ipAddress: string, streamUrl?: string): Promise<{ success: boolean; sensor: SensorData }> {
+  const res = await fetch('/api/shelf-cam/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shelf_id: shelfId, ip_address: ipAddress, stream_url: streamUrl }),
+  });
+  if (!res.ok) throw new Error('Failed to update camera configuration');
+  return res.json();
+}
+

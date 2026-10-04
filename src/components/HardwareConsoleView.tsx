@@ -99,7 +99,7 @@ void loop() {
     int httpResponseCode = http.POST(requestBody);
     http.end();
   }
-  delay(5000); // 5-Second Transmit Loop
+  delay(120000); // 2-Minute Transmit Loop (120s)
 }`;
 
   const copyToClipboard = () => {
@@ -310,7 +310,7 @@ void loop() {
           <div className="space-y-2 text-xs font-mono">
             <div className="flex justify-between border-b border-slate-800/60 pb-1.5">
               <span className="text-slate-400">Gateway Heartbeat:</span>
-              <span className="text-emerald-400">5,000 ms</span>
+              <span className="text-emerald-400">120,000 ms (2 min)</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Backup Battery:</span>

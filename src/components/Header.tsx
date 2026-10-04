@@ -95,7 +95,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-3">
           {/* Real-time Hardware Status Badge */}
           <div
-            title={`IoT Hardware: ${isOnline ? 'Active pinging every 5s' : 'Disconnected / Offline'}`}
+            title={`IoT Hardware: ${isOnline ? 'Active pinging every 2min (120s)' : 'Disconnected / Offline'}`}
             className={`flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-mono font-semibold tracking-wider transition-colors ${
               isOnline
                 ? 'bg-emerald-950/60 border-emerald-500/30 text-emerald-400'

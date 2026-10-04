@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import type { Product, SensorData, Alert, SystemStatus, DashboardMetrics } from '../types/index.js';
-import { WebcamProductCounterModal } from './WebcamProductCounterModal.js';
+import { ShelfCamModal } from './ShelfCamModal.js';
 
 interface UserDashboardProps {
   products: Product[];
@@ -79,8 +79,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Modal state for adding a product directly into the database
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isHardwareGuideOpen, setIsHardwareGuideOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // Live Optical AI Product Counter State
   const [isAiCounting, setIsAiCounting] = useState(false);
@@ -256,7 +259,17 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   return (
     <div className="min-h-screen bg-[#f4f6f8] text-[#1f2937]">
       {/* 1. SIDEBAR */}
-      <aside className="user-sidebar">
+      <aside className={`user-sidebar ${isSidebarCollapsed ? 'collapsed' : ''}`}>
+        {/* Arrow-like structure to collapse / expand sidebar */}
+        <button
+          type="button"
+          onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+          className="user-sidebar-toggle-btn"
+          title={isSidebarCollapsed ? 'Expand navigation sidebar' : 'Shrink sidebar (Open Shelf Cam mode)'}
+        >
+          {isSidebarCollapsed ? '▶' : '◀'}
+        </button>
+
         <div className="user-logo">
           <h2>🛒 SmartShelf</h2>
           <p>AI Retail Monitoring</p>
@@ -267,6 +280,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             type="button"
             className={currentSection === 'dashboard' ? 'active' : ''}
             onClick={() => setCurrentSection('dashboard')}
+            title="Dashboard"
           >
             📊 <span>Dashboard</span>
           </button>
@@ -275,6 +289,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             type="button"
             className={currentSection === 'inventory' ? 'active' : ''}
             onClick={() => setCurrentSection('inventory')}
+            title="Inventory"
           >
             📦 <span>Inventory</span>
           </button>
@@ -283,6 +298,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             type="button"
             className={currentSection === 'alerts' ? 'active' : ''}
             onClick={() => setCurrentSection('alerts')}
+            title="Alerts"
           >
             🚨 <span>Alerts</span>
             {activeAlerts.length > 0 && (
@@ -296,6 +312,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             type="button"
             className={currentSection === 'sensors' ? 'active' : ''}
             onClick={() => setCurrentSection('sensors')}
+            title="Sensors"
           >
             ⚙️ <span>Sensors</span>
           </button>
@@ -303,37 +320,43 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           <button
             type="button"
             className={currentSection === 'camera' ? 'active' : ''}
-            onClick={() => setCurrentSection('camera')}
+            onClick={() => {
+              setCurrentSection('camera');
+              setIsSidebarCollapsed(true);
+            }}
+            title="ESP32-Cam Live"
           >
             📷 <span>ESP32-Cam Live</span>
           </button>
         </div>
 
-        {/* Quick simulation helper at sidebar bottom */}
-        <div className="mt-auto pt-4 border-t border-slate-800 text-[11px] text-slate-400">
-          <div className="flex items-center justify-between mb-2">
-            <span>Hardware Tick:</span>
-            <span className="font-mono text-cyan-400">5s Loop</span>
+        {/* Quick simulation helper at sidebar bottom (hidden when collapsed) */}
+        {!isSidebarCollapsed && (
+          <div className="mt-auto pt-4 border-t border-slate-800 text-[11px] text-slate-400">
+            <div className="flex items-center justify-between mb-2">
+              <span>Hardware Tick:</span>
+              <span className="font-mono text-cyan-400">2min Loop (120s)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSimulateAction('PICK_ITEM', 'Aisle 1 · Rack A')}
+              className="w-full mb-1.5 py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors text-left"
+            >
+              ⚡ Test Customer Pick
+            </button>
+            <button
+              type="button"
+              onClick={() => onSimulateAction('TAMPER', 'Aisle 2 · Rack A', { extra_weight_g: -1800 })}
+              className="w-full py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors text-left"
+            >
+              ⚡ Test Weight Anomaly
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onSimulateAction('PICK_ITEM', 'Aisle 1 · Rack A')}
-            className="w-full mb-1.5 py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors text-left"
-          >
-            ⚡ Test Customer Pick
-          </button>
-          <button
-            type="button"
-            onClick={() => onSimulateAction('TAMPER', 'Aisle 2 · Rack A', { extra_weight_g: -1800 })}
-            className="w-full py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors text-left"
-          >
-            ⚡ Test Weight Anomaly
-          </button>
-        </div>
+        )}
       </aside>
 
       {/* 2. MAIN WORKSPACE */}
-      <main className="user-main">
+      <main className={`user-main ${isSidebarCollapsed ? 'collapsed' : ''}`}>
         {/* Topbar */}
         <header className="user-topbar">
           <div>
@@ -575,22 +598,22 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               <div className="user-alert-desc">{alert.message}</div>
                               <div className="user-alert-meta">
                                 <span className="user-location-pill">📍 {alert.shelf_id}</span>
-                                {actionType === 'restock' && alert.product_id && (
+                                {actionType === 'restock' && (
                                   <button
                                     type="button"
                                     className="user-btn-sm user-btn-restock"
-                                    onClick={() => handleRestock(alert.product_id!, alert.id)}
+                                    onClick={() => handleRestock(alert.product_id || alert.id, alert.id)}
                                   >
                                     ⚡ Restock {alert.product_name}
                                   </button>
                                 )}
-                                {actionType === 'relocate' && alert.product_id && (
+                                {actionType === 'relocate' && (
                                   <button
                                     type="button"
                                     className="user-btn-sm user-btn-relocate"
-                                    onClick={() => handleRelocate(alert.product_id!, alert.id)}
+                                    onClick={() => handleRelocate(alert.product_id || alert.id, alert.id)}
                                   >
-                                    🗺️ Relocate
+                                    🗺️ Relocate to Correct Shelf
                                   </button>
                                 )}
                                 {actionType === 'resolve' && (
@@ -686,7 +709,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     const icon = getProductIcon(prod.name);
                     const isCritical = prod.current_stock <= 2;
                     const isLow = prod.current_stock <= prod.min_threshold;
-                    const activeProductAlert = activeAlerts.find(
+                    const activeAlert = activeAlerts.find(
                       (a) => a.shelf_id === prod.shelf_position || a.product_id === prod.id
                     );
 
@@ -713,31 +736,70 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                           <strong>{prod.current_stock}</strong> / {prod.max_capacity}
                         </td>
                         <td>
-                          <span className={badgeClass}>{statusText}</span>
+                          <div className="flex flex-col gap-1">
+                            <span className={badgeClass}>{statusText}</span>
+                            {activeAlert && (
+                              <span className="text-[10px] text-slate-500 font-mono">
+                                ⚠️ {activeAlert.alert_type.replace('_', ' ')}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              className="user-action-btn"
-                              onClick={() => handleRestock(prod.id)}
-                            >
-                              ⚡ Restock
-                            </button>
-                            {onDeleteProduct && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {/* Alert Specific Action Buttons in Inventory */}
+                            {activeAlert?.alert_type === 'MISPLACED' && (
+                              <button
+                                type="button"
+                                className="user-btn-sm user-btn-relocate"
+                                onClick={() => handleRelocate(prod.id, activeAlert.id)}
+                                title="Relocate misplaced product to correct shelf"
+                              >
+                                🗺️ Relocate to Correct Shelf
+                              </button>
+                            )}
+
+                            {activeAlert?.alert_type === 'TAMPERING' && (
                               <button
                                 type="button"
                                 className="user-btn-sm user-btn-outline-resolve"
-                                style={{ color: '#dc2626', borderColor: '#fca5a5' }}
-                                onClick={async () => {
-                                  if (window.confirm(`Delete ${prod.name} from shelf database?`)) {
-                                    await onDeleteProduct(prod.id);
-                                    showToast(`Deleted ${prod.name} from database`, 'info');
-                                  }
-                                }}
-                                title="Delete product"
+                                onClick={() => handleResolve(activeAlert.id)}
+                                title="Resolve weight anomaly"
                               >
-                                🗑️
+                                ✓ Resolve Alert
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              className="user-action-btn"
+                              onClick={() => handleRestock(prod.id, activeAlert?.id)}
+                              title="Restock to full capacity"
+                            >
+                              ⚡ Restock
+                            </button>
+
+                            <button
+                              type="button"
+                              className="user-btn-sm bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
+                              onClick={() => {
+                                setSelectedShelfForCam(prod.shelf_position);
+                                setIsWebcamModalOpen(true);
+                                setIsSidebarCollapsed(true);
+                              }}
+                              title="Open live shelf camera & optical counter"
+                            >
+                              📷 Shelf Cam
+                            </button>
+
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                className="user-btn-sm bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200"
+                                onClick={() => setDeletingProduct(prod)}
+                                title="Delete product from database"
+                              >
+                                🗑️ Delete
                               </button>
                             )}
                           </div>
@@ -748,6 +810,76 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 </tbody>
               </table>
             </div>
+
+            {/* DELETE PRODUCT CONFIRMATION MODAL */}
+            {deletingProduct && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center p-4"
+                style={{ backgroundColor: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)' }}
+              >
+                <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl text-slate-800 border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-2xl shrink-0">
+                      🗑️
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">
+                        Delete Product from Database?
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        This action will remove the item and clear its shelf sensor telemetry.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 mb-5 text-xs font-mono space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Product Name:</span>
+                      <strong className="text-slate-900">{deletingProduct.name}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Shelf Location:</span>
+                      <strong className="text-cyan-700">{deletingProduct.shelf_position}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Current Stock:</span>
+                      <strong className="text-slate-900">{deletingProduct.current_stock} / {deletingProduct.max_capacity} units</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => setDeletingProduct(null)}
+                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={async () => {
+                        if (!onDeleteProduct) return;
+                        setIsDeleting(true);
+                        try {
+                          await onDeleteProduct(deletingProduct.id);
+                          showToast(`Deleted ${deletingProduct.name} from inventory database!`, 'info');
+                          setDeletingProduct(null);
+                        } catch (err: any) {
+                          showToast(`Failed to delete: ${err.message}`, 'normal');
+                        } finally {
+                          setIsDeleting(false);
+                        }
+                      }}
+                      className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5"
+                    >
+                      {isDeleting ? 'Deleting...' : '🗑️ Yes, Delete Product'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* ADD PRODUCT MODAL */}
             {isAddModalOpen && (
@@ -1114,7 +1246,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
                 <h2>⚙️ Shelf Sensor & Camera Hardware</h2>
                 <div className="text-xs font-mono text-slate-500">
-                  Transmitting every 5 seconds over HTTP / SSE
+                  Transmitting every 2 minutes (120s) over HTTP / SSE
                 </div>
               </div>
 
@@ -1546,10 +1678,13 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
                             <button
                               type="button"
-                              onClick={() => setIsWebcamModalOpen(true)}
-                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shadow hover:shadow-indigo-500/25"
+                              onClick={() => {
+                                setIsWebcamModalOpen(true);
+                                setIsSidebarCollapsed(true);
+                              }}
+                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow hover:shadow-indigo-500/25"
                             >
-                              📷 Open Webcam & Count
+                              📷 Open Shelf Cam
                             </button>
 
                             <label className="cursor-pointer px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all">
@@ -2198,22 +2333,22 @@ python yolo_counter.py`}
         </div>
       )}
 
-      {/* Real-Time Optical AI Product Counter Modal */}
-      {(() => {
-        const activeProd = products.find((p) => p.shelf_position === selectedShelfForCam) || products[0];
-        return (
-          <WebcamProductCounterModal
-            isOpen={isWebcamModalOpen}
-            onClose={() => setIsWebcamModalOpen(false)}
-            shelfId={activeProd?.shelf_position || 'Aisle 3 · Rack B'}
-            expectedProductName={activeProd?.name || 'Retail Product'}
-            onCountSuccess={(res) => {
-              setAiCountResult(res);
-            }}
-            onToast={showToast}
-          />
-        );
-      })()}
+      {/* Real-Time ESP32 Shelf Cam, IP Config & History Modal */}
+      <ShelfCamModal
+        isOpen={isWebcamModalOpen}
+        onClose={() => setIsWebcamModalOpen(false)}
+        products={products}
+        sensors={sensors}
+        initialShelfId={selectedShelfForCam}
+        onUpdateStockCount={async (prodId, newCount) => {
+          const prod = products.find((p) => p.id === prodId);
+          if (prod) {
+            await onRestockProduct(prodId);
+            showToast(`Synchronized ${prod.name} count (${newCount} units) with database!`, 'success');
+          }
+        }}
+        onToast={showToast}
+      />
     </div>
   );
 };
