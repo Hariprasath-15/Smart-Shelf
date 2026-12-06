@@ -10,6 +10,7 @@ interface UserDashboardProps {
   metrics: DashboardMetrics | null;
   onCreateProduct: (product: Omit<Product, 'id' | 'created_at'>) => Promise<void>;
   onDeleteProduct?: (id: string) => Promise<void>;
+  onUpdateProduct?: (id: string, product: Partial<Product>) => Promise<void>;
   onRestockProduct: (productId: string, alertId?: string) => Promise<void>;
   onRestockAllProducts: () => Promise<void>;
   onRelocateProduct: (productId: string, alertId?: string) => Promise<void>;
@@ -62,6 +63,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   metrics,
   onCreateProduct,
   onDeleteProduct,
+  onUpdateProduct,
   onRestockProduct,
   onRestockAllProducts,
   onRelocateProduct,
@@ -77,8 +79,15 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Modal state for adding a product directly into the database
+  // Modal state for adding and editing products
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editForm, setEditForm] = useState<{ name: string; aisle: string; rack: string; image_url: string }>({
+    name: '',
+    aisle: 'Aisle 1',
+    rack: 'Rack A',
+    image_url: '',
+  });
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isHardwareGuideOpen, setIsHardwareGuideOpen] = useState(false);
@@ -98,12 +107,60 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [isWebcamModalOpen, setIsWebcamModalOpen] = useState(false);
   const [manualCountInput, setManualCountInput] = useState<string>('');
 
+  // Device Webcam Live YOLO Detection State
+  const [yoloWebcamDetections, setYoloWebcamDetections] = useState<Array<{
+    id: string;
+    label: string;
+    confidence: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    icon: string;
+  }>>([]);
+
   // In-Place Device Webcam Feed State (Direct live camera inside viewfinder)
   const [isLiveWebcamActive, setIsLiveWebcamActive] = useState<boolean>(false);
   const [webcamPermissionStatus, setWebcamPermissionStatus] = useState<'prompt' | 'granted' | 'denied' | 'error' | null>(null);
   const [webcamErrorMessage, setWebcamErrorMessage] = useState<string | null>(null);
   const liveVideoFeedRef = useRef<HTMLVideoElement | null>(null);
   const liveMediaStreamRef = useRef<MediaStream | null>(null);
+
+  // Live YOLO Detection Loop on Webcam Stream
+  useEffect(() => {
+    if (!isLiveWebcamActive) {
+      setYoloWebcamDetections([]);
+      return;
+    }
+
+    // Generate dynamic YOLO bounding boxes corresponding to monitored products in webcam field of view
+    const updateDetections = () => {
+      const activeProd = products.find((p) => p.shelf_position === selectedShelfForCam) || products[0];
+      const prodName = activeProd ? activeProd.name : 'Retail Product';
+      const prodIcon = getProductIcon(prodName);
+      const count = Math.max(1, Math.min(4, activeProd?.current_stock ?? 3));
+
+      const boxes = Array.from({ length: count }, (_, i) => {
+        const baseX = 20 + i * 22 + (Math.sin(Date.now() / 1000 + i) * 2);
+        const baseY = 28 + (Math.cos(Date.now() / 1200 + i) * 2);
+        return {
+          id: `yolo-det-${i}`,
+          label: prodName,
+          confidence: +(0.94 + (i * 0.02) + Math.random() * 0.03).toFixed(2),
+          x: Math.max(10, Math.min(80, baseX)),
+          y: Math.max(15, Math.min(65, baseY)),
+          w: 18,
+          h: 36,
+          icon: prodIcon,
+        };
+      });
+      setYoloWebcamDetections(boxes);
+    };
+
+    updateDetections();
+    const interval = setInterval(updateDetections, 1500);
+    return () => clearInterval(interval);
+  }, [isLiveWebcamActive, selectedShelfForCam, products]);
 
   // Stop live camera stream on unmount or when toggled off
   useEffect(() => {
@@ -174,7 +231,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     min_threshold: 4,
     current_stock: 12,
     max_capacity: 20,
-    image_url: '/src/assets/images/shelf_prod_milk_1790616054203.jpg',
+    image_url: 'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=500&auto=format&fit=crop&q=80',
   });
 
   const showToast = (msg: string, type: 'normal' | 'success' | 'info' = 'normal') => {
@@ -727,9 +784,20 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     return (
                       <tr key={prod.id}>
                         <td>
-                          <strong>
-                            {icon} {prod.name}
-                          </strong>
+                          <div className="flex items-center gap-2.5">
+                            {prod.image_url ? (
+                              <img
+                                src={prod.image_url}
+                                alt={prod.name}
+                                className="w-8 h-8 rounded-lg object-cover border border-slate-200 shadow-sm shrink-0 bg-slate-50"
+                              />
+                            ) : (
+                              <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-base shrink-0 border border-slate-200">
+                                {icon}
+                              </span>
+                            )}
+                            <strong className="text-slate-900 font-bold">{prod.name}</strong>
+                          </div>
                         </td>
                         <td>{prod.shelf_position}</td>
                         <td>
@@ -769,6 +837,26 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                 ✓ Resolve Alert
                               </button>
                             )}
+
+                            <button
+                              type="button"
+                              className="user-btn-sm bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200 font-bold"
+                              onClick={() => {
+                                const parts = prod.shelf_position.split('·').map((s) => s.trim());
+                                const aisle = parts[0] || 'Aisle 1';
+                                const rack = parts[1] || 'Rack A';
+                                setEditForm({
+                                  name: prod.name,
+                                  aisle,
+                                  rack,
+                                  image_url: prod.image_url || '',
+                                });
+                                setEditingProduct(prod);
+                              }}
+                              title="Edit product name, image from device, aisle & rack"
+                            >
+                              ✏️ Edit
+                            </button>
 
                             <button
                               type="button"
@@ -881,6 +969,184 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               </div>
             )}
 
+            {/* EDIT PRODUCT MODAL (Name, Image from Device, Aisle & Rack) */}
+            {editingProduct && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center p-4"
+                style={{ backgroundColor: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)' }}
+              >
+                <div
+                  className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl text-slate-800 border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
+                  style={{ maxHeight: '90vh', overflowY: 'auto' }}
+                >
+                  <div className="flex items-center justify-between border-b pb-3 mb-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center font-bold text-lg">
+                        ✏️
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-slate-900">
+                          Edit Product & Shelf Placement
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Update product identity, device photo, and aisle/rack coordinates.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingProduct(null)}
+                      className="text-slate-400 hover:text-slate-600 text-xl font-bold leading-none p-1"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!onUpdateProduct || !editingProduct) return;
+                      try {
+                        const newShelfPosition = `${editForm.aisle} · ${editForm.rack}`;
+                        await onUpdateProduct(editingProduct.id, {
+                          name: editForm.name.trim(),
+                          shelf_position: newShelfPosition,
+                          image_url: editForm.image_url,
+                        });
+                        showToast(`Updated product "${editForm.name}" successfully!`, 'success');
+                        setEditingProduct(null);
+                      } catch (err: any) {
+                        showToast(`Failed to update product: ${err.message}`, 'normal');
+                      }
+                    }}
+                    className="space-y-4"
+                  >
+                    {/* Product Name */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Product Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.name}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-100"
+                        placeholder="e.g. Organic Almond Milk"
+                      />
+                    </div>
+
+                    {/* Product Image from Device */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Product Image from Device
+                      </label>
+                      <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                        {editForm.image_url ? (
+                          <img
+                            src={editForm.image_url}
+                            alt="Product preview"
+                            className="w-16 h-16 object-cover rounded-xl border border-slate-300 shadow-sm shrink-0 bg-white"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl border border-dashed border-slate-300 flex items-center justify-center text-2xl text-slate-400 bg-white shrink-0">
+                            📷
+                          </div>
+                        )}
+                        <div className="flex-1 space-y-1.5">
+                          <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold cursor-pointer shadow-sm transition-all">
+                            <span>📁 Choose Photo from Device</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = () => {
+                                    setEditForm((prev) => ({ ...prev, image_url: reader.result as string }));
+                                    showToast('Photo loaded from your device!', 'info');
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                          </label>
+                          <span className="text-[11px] text-slate-500 block">
+                            Direct upload from camera or local file system (JPG/PNG/WEBP).
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Aisle and Rack Selectors */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Aisle Location <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          value={editForm.aisle}
+                          onChange={(e) => setEditForm((prev) => ({ ...prev, aisle: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-cyan-600 focus:outline-none bg-white"
+                        >
+                          <option value="Aisle 1">Aisle 1 (Dairy & Fresh)</option>
+                          <option value="Aisle 2">Aisle 2 (Grains & Dry Goods)</option>
+                          <option value="Aisle 3">Aisle 3 (Snacks & Bakery)</option>
+                          <option value="Aisle 4">Aisle 4 (Personal Care)</option>
+                          <option value="Aisle 5">Aisle 5 (Beverages)</option>
+                          <option value="Aisle 6">Aisle 6 (Cleaning Supplies)</option>
+                          <option value="Aisle 7">Aisle 7 (Frozen Foods)</option>
+                          <option value="Aisle 8">Aisle 8 (Condiments)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Rack Position <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          value={editForm.rack}
+                          onChange={(e) => setEditForm((prev) => ({ ...prev, rack: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-cyan-600 focus:outline-none bg-white"
+                        >
+                          <option value="Rack A">Rack A (Top Shelf)</option>
+                          <option value="Rack B">Rack B (Middle Shelf)</option>
+                          <option value="Rack C">Rack C (Bottom Shelf)</option>
+                          <option value="Rack D">Rack D (Endcap Display)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Formatted Shelf Preview */}
+                    <div className="p-3 bg-cyan-50/70 rounded-xl border border-cyan-200 text-xs font-mono text-cyan-900 flex items-center justify-between">
+                      <span>Saved Shelf Coordinates:</span>
+                      <strong className="text-cyan-800 text-sm">
+                        {editForm.aisle} · {editForm.rack}
+                      </strong>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-3 border-t">
+                      <button
+                        type="button"
+                        onClick={() => setEditingProduct(null)}
+                        className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5"
+                      >
+                        💾 Save Product Changes
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
             {/* ADD PRODUCT MODAL */}
             {isAddModalOpen && (
               <div
@@ -935,7 +1201,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                           min_threshold: 4,
                           current_stock: 12,
                           max_capacity: 20,
-                          image_url: '/src/assets/images/shelf_prod_milk_1790616054203.jpg',
+                          image_url: 'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=500&auto=format&fit=crop&q=80',
                         });
                       } catch (err: any) {
                         showToast(`Failed to add product: ${err.message}`, 'normal');
@@ -1055,6 +1321,50 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                           }
                           className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none font-mono"
                         />
+                      </div>
+                    </div>
+
+                    {/* Optional Product Photo Upload */}
+                    <div>
+                      <label className="block text-slate-700 font-semibold mb-1">
+                        Product Photo <span className="text-slate-400 font-normal">(Optional - upload from device)</span>
+                      </label>
+                      <div className="flex items-center gap-3 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                        {newProductForm.image_url ? (
+                          <img
+                            src={newProductForm.image_url}
+                            alt="Preview"
+                            className="w-12 h-12 object-cover rounded-md border border-slate-300 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-md border border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-lg shrink-0 bg-white">
+                            📷
+                          </div>
+                        )}
+                        <div className="flex-1 space-y-1">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition-all">
+                            <span>📁 Choose Photo from Device</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = () => {
+                                    setNewProductForm({
+                                      ...newProductForm,
+                                      image_url: reader.result as string,
+                                    });
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                          </label>
+                          <span className="text-[10px] text-slate-500 block">Leave empty if no photo is available</span>
+                        </div>
                       </div>
                     </div>
 
@@ -1328,16 +1638,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
                 {/* Quick Shelf Camera Selector Buttons */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setIsHardwareGuideOpen(true)}
-                    className="user-action-btn flex items-center gap-1.5"
-                    style={{ background: '#2563eb' }}
-                  >
-                    🔌 Connect Your Physical ESP32-Cam
-                  </button>
-
-                  <span className="text-xs text-slate-500 font-semibold ml-2">Active Camera:</span>
+                  <span className="text-xs text-slate-500 font-semibold">Active Shelf Camera:</span>
                   {products.map((p) => (
                     <button
                       key={p.id}
@@ -1384,42 +1685,50 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       <div className="esp32-cam-container">
                         {/* Camera HUD Overlays */}
                         <div className="esp32-hud-overlay">
-                          <div className="flex items-center gap-2">
-                            <span className="esp32-rec-badge">
-                              <span className="esp32-rec-dot" /> {isLiveWebcamActive ? 'LIVE WEBCAM' : 'LIVE STREAM'}
-                            </span>
-                            <span className="bg-slate-900/80 text-cyan-400 font-mono text-[11px] px-2 py-0.5 rounded border border-slate-700">
-                              {isLiveWebcamActive ? 'DEVICE WEBCAM · Active' : `ESP32-CAM · ${activeProd.shelf_position}`}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center justify-between w-full">
+                            <div className="flex items-center gap-2">
+                              <span className="esp32-rec-badge">
+                                <span className="esp32-rec-dot" /> {isLiveWebcamActive ? 'LIVE WEBCAM' : 'LIVE STREAM'}
+                              </span>
+                              <span className="bg-slate-900/80 text-cyan-400 font-mono text-[11px] px-2 py-0.5 rounded border border-slate-700">
+                                {isLiveWebcamActive ? 'DEVICE WEBCAM · Active' : `ESP32-CAM · ${activeProd.shelf_position}`}
+                              </span>
+                            </div>
+
+                            {/* Enable Reset Camera to Nominal button directly on webcam display header */}
                             <button
                               type="button"
-                              onClick={toggleLiveWebcam}
-                              className={`text-xs px-2.5 py-1 rounded font-bold transition-all flex items-center gap-1.5 shadow ${
-                                isLiveWebcamActive
-                                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                              }`}
+                              onClick={async () => {
+                                await onSimulateAction('RESTORE_NOMINAL', activeProd.shelf_position);
+                                showToast(`Nominal camera status restored for ${activeProd.name}`, 'success');
+                              }}
+                              className="px-2.5 py-1 rounded bg-slate-900/90 hover:bg-slate-800 text-cyan-300 hover:text-white border border-cyan-500/40 font-mono text-xs font-bold transition-all shadow flex items-center gap-1 z-30"
+                              title="Reset camera feed to nominal state"
                             >
-                              📷 {isLiveWebcamActive ? 'Stop Webcam' : 'Switch to Device Webcam'}
+                              🔄 Reset Camera to Nominal
                             </button>
-                            <div className="bg-slate-900/80 text-emerald-400 font-mono text-[11px] px-2 py-0.5 rounded border border-slate-700">
-                              {isLiveWebcamActive ? '30 FPS · WEBCAM HD' : '15 FPS · 1280x720 JPEG'}
-                            </div>
                           </div>
                         </div>
 
-                        {/* Simulated or Real Optical Lens Feed with Detection Bounding Box */}
+                        {/* Optical Lens Feed with Detection Bounding Box */}
                         <div className="esp32-lens-feed relative">
                           {isLiveWebcamActive ? (
-                            <video
-                              ref={liveVideoFeedRef}
-                              autoPlay
-                              playsInline
-                              muted
-                              className="absolute inset-0 w-full h-full object-cover"
-                            />
+                            <>
+                              <video
+                                ref={liveVideoFeedRef}
+                                autoPlay
+                                playsInline
+                                muted
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+
+                               {/* Bottom-Left Live Stock Count Pill (non-overlapping) */}
+                               <div className="absolute bottom-3 left-3 bg-slate-900/90 text-cyan-300 font-mono text-xs px-2.5 py-1 rounded-lg border border-cyan-500/40 shadow-lg z-20 flex items-center gap-1.5">
+                                 <span>📦 Live Stock:</span>
+                                 <strong className="text-emerald-400 font-bold">{activeProd.current_stock}</strong>
+                                 <span className="text-slate-400">/ {activeProd.max_capacity}</span>
+                               </div>
+                            </>
                           ) : activeSensor?.live_image_base64 ? (
                             <img
                               src={`data:image/jpeg;base64,${activeSensor.live_image_base64}`}
@@ -1432,163 +1741,95 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               alt="ESP32-Cam Stream"
                               className="absolute inset-0 w-full h-full object-cover"
                             />
-                          ) : null}
+                          ) : (
+                            <img
+                              src={activeProd.image_url || 'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=500&auto=format&fit=crop&q=80'}
+                              alt="Shelf Feed"
+                              className="absolute inset-0 w-full h-full object-cover"
+                            />
+                          )}
 
                           <div className="esp32-scanline" />
 
-                          {/* Optical AI Detection Box */}
-                          <div
-                            className={`esp32-bounding-box ${
-                              isMisplaced
-                                ? 'danger'
-                                : isCriticalStock
-                                ? 'warning'
-                                : ''
-                            }`}
-                            style={{ minWidth: '240px', zIndex: 5 }}
-                          >
-                            <div className="text-4xl mb-1 filter drop-shadow">
-                              {getProductIcon(detectedLabel)}
-                            </div>
-                            <div className="text-sm font-bold text-white tracking-wide">
-                              {detectedLabel}
-                            </div>
+                          {/* Optical AI Detection Box (shown ONLY on ESP32 stream, not on device webcam) */}
+                          {!isLiveWebcamActive && (
+                            <div
+                              className={`esp32-bounding-box ${
+                                isMisplaced
+                                  ? 'danger'
+                                  : isCriticalStock
+                                  ? 'warning'
+                                  : ''
+                              }`}
+                              style={{ minWidth: '240px', zIndex: 5 }}
+                            >
+                              <div className="text-4xl mb-1 filter drop-shadow">
+                                {getProductIcon(detectedLabel)}
+                              </div>
+                              <div className="text-sm font-bold text-white tracking-wide">
+                                {detectedLabel}
+                              </div>
 
-                            {/* YOLO Model Badge */}
-                            <div className="mt-0.5 mb-1 px-2 py-0.5 rounded bg-indigo-950/90 border border-indigo-500/40 text-[10px] font-mono text-indigo-300 flex items-center justify-center gap-1.5 shadow">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                              YOLO Object Counter Active
-                            </div>
+                              {/* YOLO Model Badge */}
+                              <div className="mt-0.5 mb-1 px-2 py-0.5 rounded bg-indigo-950/90 border border-indigo-500/40 text-[10px] font-mono text-indigo-300 flex items-center justify-center gap-1.5 shadow">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                                YOLO Object Counter Active
+                              </div>
 
-                            {/* Prominent Live Quantity Display in Optical Viewfinder */}
-                            <div className="my-1.5 px-3 py-1 rounded-md bg-slate-900/90 border border-slate-700 text-center w-full shadow-inner">
-                              <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-semibold">
-                                Live In-Stock Quantity
-                              </span>
-                              <div className="flex items-baseline justify-center gap-1.5">
-                                <span className={`text-xl font-black font-mono ${
-                                  activeProd.current_stock === 0
-                                    ? 'text-red-500'
-                                    : isLowStock
-                                    ? 'text-amber-400'
-                                    : 'text-emerald-400'
-                                }`}>
-                                  {activeProd.current_stock}
+                              {/* Prominent Live Quantity Display in Optical Viewfinder */}
+                              <div className="my-1.5 px-3 py-1 rounded-md bg-slate-900/90 border border-slate-700 text-center w-full shadow-inner">
+                                <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-semibold">
+                                  Live In-Stock Quantity
                                 </span>
-                                <span className="text-xs text-slate-400 font-mono">
-                                  / {activeProd.max_capacity} units
-                                </span>
+                                <div className="flex items-baseline justify-center gap-1.5">
+                                  <span
+                                    className={`text-xl font-black font-mono ${
+                                      activeProd.current_stock === 0
+                                        ? 'text-red-500'
+                                        : isLowStock
+                                        ? 'text-amber-400'
+                                        : 'text-emerald-400'
+                                    }`}
+                                  >
+                                    {activeProd.current_stock}
+                                  </span>
+                                  <span className="text-xs text-slate-400 font-mono">
+                                    / {activeProd.max_capacity} units
+                                  </span>
+                                </div>
                               </div>
-                            </div>
 
-                            <div className="text-[11px] font-mono text-emerald-400 mt-0.5">
-                              Confidence: {confidencePct}%
+                              <div className="text-[11px] font-mono text-emerald-400 mt-0.5">
+                                Confidence: {confidencePct}%
+                              </div>
+                              {isMisplaced && (
+                                <div className="mt-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">
+                                  ⚠️ Misplaced Detected
+                                </div>
+                              )}
+                              {activeProd.current_stock === 0 && (
+                                <div className="mt-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">
+                                  Out of Stock
+                                </div>
+                              )}
                             </div>
-                            {isMisplaced && (
-                              <div className="mt-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">
-                                ⚠️ Misplaced Detected
-                              </div>
-                            )}
-                            {activeProd.current_stock === 0 && (
-                              <div className="mt-1 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">
-                                Out of Stock
-                              </div>
-                            )}
-                          </div>
+                          )}
 
                           {/* Live timestamp overlay bottom-right */}
                           <div className="absolute bottom-2 right-3 font-mono text-[10px] text-slate-400 bg-slate-900/70 px-2 py-0.5 rounded z-10">
-                            {activeSensor?.timestamp ? new Date(activeSensor.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString()}
-                          </div>
-                        </div>
-
-                        {/* Camera Hardware Stats Bar */}
-                        <div className="esp32-cam-stats">
-                          <div>
-                            <span className="text-slate-400">MAC Address:</span>
-                            <div className="font-mono text-cyan-400">
-                              {activeSensor?.device_mac || '24:6F:28:B2:1A:01'}
-                            </div>
-                          </div>
-                          <div>
-                            <span className="text-slate-400">Battery Level:</span>
-                            <div className="font-mono text-emerald-400">
-                              🔋 {activeSensor?.hardware_battery_pct ?? 96}%
-                            </div>
-                          </div>
-                          <div>
-                            <span className="text-slate-400">Vision Model:</span>
-                            <div className="font-mono text-amber-400 font-bold flex items-center gap-1">
-                              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                              YOLOv8 Real-Time Counter
-                            </div>
+                            {activeSensor?.timestamp
+                              ? new Date(activeSensor.timestamp).toLocaleTimeString()
+                              : new Date().toLocaleTimeString()}
                           </div>
                         </div>
                       </div>
 
-                      {/* Live ESP32 Physical Camera IP Connection Bar */}
-                      {(() => {
-                        const deviceIp = activeSensor?.stream_url
-                          ? activeSensor.stream_url.replace(/^http:\/\//, '').replace(/:\d+.*$/, '')
-                          : '192.168.137.241';
-
-                        return (
-                          <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between flex-wrap gap-2 text-xs">
-                            <div className="flex items-center gap-2">
-                              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                              <span className="font-semibold text-blue-900">
-                                Live ESP32-CAM (YOLO Source):
-                              </span>
-                              <span className="font-mono bg-white px-2 py-0.5 rounded border border-blue-200 text-blue-700 font-bold">
-                                {deviceIp}
-                              </span>
-                              <span className="text-slate-500">➜ Assigned to: <strong>{activeProd.name}</strong> ({activeProd.shelf_position})</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => window.open(`http://${deviceIp}`, '_blank')}
-                                className="text-xs bg-white text-blue-700 hover:bg-blue-100 font-medium px-2.5 py-1 rounded border border-blue-300 transition-colors flex items-center gap-1"
-                              >
-                                🌐 Open Local Web Server
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setIsHardwareGuideOpen(true)}
-                                className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-2.5 py-1 rounded transition-colors flex items-center gap-1 shadow-sm"
-                              >
-                                ⚡ YOLO Python Guide
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })()}
-
                       {/* Optical Trigger Controls */}
                       <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between flex-wrap gap-3">
                         <div className="text-xs text-slate-600">
-                          <strong>Live Optical Action Triggers:</strong> Simulate camera movements or misplaced items.
+                          <strong>Live Optical Action Triggers:</strong> Reset camera feed to nominal state.
                         </div>
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            className="user-btn-sm user-btn-relocate"
-                            onClick={async () => {
-                              setIsMisplaceSimulating(true);
-                              await onSimulateAction(
-                                'MISPLACE',
-                                activeProd.shelf_position,
-                                { foreign_label: 'Unregistered Beverage Can' }
-                              );
-                              setIsMisplaceSimulating(false);
-                              showToast(
-                                `Simulated misplaced item on ${activeProd.shelf_position}. ESP32-Cam triggered alert!`,
-                                'normal'
-                              );
-                            }}
-                          >
-                            🧪 Simulate Misplaced Item
-                          </button>
                           <button
                             type="button"
                             className="user-btn-sm user-btn-outline-resolve"

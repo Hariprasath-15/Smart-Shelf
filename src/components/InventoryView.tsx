@@ -24,23 +24,23 @@ interface InventoryViewProps {
   onDeleteProduct: (id: string) => Promise<void>;
 }
 
-// Preset generated images for easy selection in modal
+// Preset images for selection in modal
 const PRESET_IMAGES = [
   {
-    name: 'Organic Whole Milk Bottle',
-    url: '/src/assets/images/shelf_prod_milk_1790616054203.jpg',
+    name: 'Organic Milk Bottle',
+    url: 'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=500&auto=format&fit=crop&q=80',
   },
   {
-    name: 'Artisan Cold Brew Amber Glass',
-    url: '/src/assets/images/shelf_prod_coffee_1790616067677.jpg',
+    name: 'Cold Brew Coffee',
+    url: 'https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=500&auto=format&fit=crop&q=80',
   },
   {
-    name: 'Extra Virgin Olive Oil Reserve',
-    url: '/src/assets/images/shelf_prod_oil_1790616079016.jpg',
+    name: 'Shampoo Care',
+    url: 'https://images.unsplash.com/photo-1535585209827-a15fcdbc4c2d?w=500&auto=format&fit=crop&q=80',
   },
   {
-    name: 'Artisan Granola Crunch Box',
-    url: '/src/assets/images/shelf_prod_cereal_1790616089979.jpg',
+    name: 'Grains & Rice',
+    url: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
   },
 ];
 
@@ -63,7 +63,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [formData, setFormData] = useState({
     name: '',
     category: 'Beverages',
-    shelf_position: 'Shelf C-1',
+    shelf_position: 'Aisle 1 · Rack A',
     expected_weight_g: 500,
     min_threshold: 3,
     current_stock: 6,
@@ -100,7 +100,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setFormData({
         name: '',
         category: 'Beverages',
-        shelf_position: 'Shelf C-1',
+        shelf_position: 'Aisle 1 · Rack A',
         expected_weight_g: 500,
         min_threshold: 3,
         current_stock: 6,
@@ -124,6 +124,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         min_threshold: Number(editingProduct.min_threshold),
         current_stock: Number(editingProduct.current_stock),
         max_capacity: Number(editingProduct.max_capacity),
+        image_url: editingProduct.image_url,
       });
       setEditingProduct(null);
     } catch (err: any) {
@@ -230,12 +231,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       {/* Product Media & Name */}
                       <td className="py-3 pl-4 pr-3">
                         <div className="flex items-center gap-3 font-sans">
-                          <img
-                            src={p.image_url}
-                            alt={p.name}
-                            referrerPolicy="no-referrer"
-                            className="h-10 w-10 shrink-0 rounded-md border border-slate-700 object-cover bg-slate-950"
-                          />
+                          {p.image_url ? (
+                            <img
+                              src={p.image_url}
+                              alt={p.name}
+                              referrerPolicy="no-referrer"
+                              className="h-10 w-10 shrink-0 rounded-md border border-slate-700 object-cover bg-slate-950"
+                            />
+                          ) : (
+                            <div className="h-10 w-10 shrink-0 rounded-md border border-slate-700 bg-slate-900 flex items-center justify-center text-lg text-slate-400 shadow-sm">
+                              📦
+                            </div>
+                          )}
                           <div>
                             <div className="font-semibold text-white">{p.name}</div>
                             <div className="text-[11px] text-slate-500">{p.category}</div>
@@ -506,10 +513,52 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 />
               </div>
 
+              {/* Upload Image from Device */}
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">Product Image from Device</label>
+                <div className="flex items-center gap-3 p-2.5 rounded-md border border-slate-800 bg-slate-950">
+                  {editingProduct.image_url ? (
+                    <img
+                      src={editingProduct.image_url}
+                      alt="Preview"
+                      className="w-12 h-12 object-cover rounded border border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded border border-dashed border-slate-700 flex items-center justify-center text-slate-500 text-lg shrink-0">
+                      📷
+                    </div>
+                  )}
+                  <div className="flex-1 space-y-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer transition-colors">
+                      <span>📁 Choose Photo from Device</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              setEditingProduct({
+                                ...editingProduct,
+                                image_url: reader.result as string,
+                              });
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                    </label>
+                    <span className="text-[10px] text-slate-400 block">PNG, JPG, or WEBP supported</span>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">
-                    Shelf Location
+                    Shelf Location (Aisle & Rack)
                   </label>
                   <input
                     type="text"
@@ -518,6 +567,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, shelf_position: e.target.value })
                     }
+                    placeholder="e.g. Aisle 1 · Rack A"
                     className="w-full rounded-md border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:border-cyan-500 focus:outline-none font-mono"
                   />
                 </div>

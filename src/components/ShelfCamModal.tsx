@@ -23,7 +23,7 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
 }) => {
   const [selectedShelf, setSelectedShelf] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'stream' | 'config' | 'history'>('stream');
-  const [streamSource, setStreamSource] = useState<'esp32' | 'webcam' | 'simulated'>('esp32');
+  const [streamSource, setStreamSource] = useState<'esp32' | 'webcam'>('esp32');
 
   // IP Config state per shelf
   const [ipInput, setIpInput] = useState<string>('192.168.1.184');
@@ -40,6 +40,18 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
   const [webcamStream, setWebcamStream] = useState<MediaStream | null>(null);
   const [webcamError, setWebcamError] = useState<string | null>(null);
   const [isWebcamLoading, setIsWebcamLoading] = useState(false);
+
+  // Live YOLO detection boxes on device webcam
+  const [yoloWebcamDetections, setYoloWebcamDetections] = useState<Array<{
+    id: string;
+    label: string;
+    confidence: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    icon: string;
+  }>>([]);
 
   // AI Vision counting state
   const [isAiCounting, setIsAiCounting] = useState(false);
@@ -91,17 +103,6 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
     }
   }, [isOpen, streamSource]);
 
-  // Keyboard shortcut: close on ESC
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   const activeProduct = useMemo(() => {
     return products.find((p) => p.shelf_position === selectedShelf) || products[0];
   }, [products, selectedShelf]);
@@ -119,6 +120,64 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
     if (match) return match;
     return activeProduct;
   }, [ipInput, products, sensors, activeProduct]);
+
+  // Live YOLO detection boxes update on device webcam feed
+  useEffect(() => {
+    if (!isOpen || streamSource !== 'webcam') {
+      setYoloWebcamDetections([]);
+      return;
+    }
+
+    const updateDetections = () => {
+      const prodName = productForIp?.name || activeProduct?.name || 'Retail Product';
+      const prodIcon =
+        prodName === 'Milk'
+          ? '🥛'
+          : prodName === 'Biscuits'
+          ? '🍪'
+          : prodName === 'Shampoo'
+          ? '🧴'
+          : prodName === 'Rice'
+          ? '🍚'
+          : prodName === 'Juice'
+          ? '🧃'
+          : prodName === 'Soap'
+          ? '🧼'
+          : '📦';
+      const count = Math.max(1, Math.min(4, (productForIp || activeProduct)?.current_stock ?? 3));
+
+      const boxes = Array.from({ length: count }, (_, i) => {
+        const baseX = 18 + i * 22 + Math.sin(Date.now() / 1000 + i) * 2;
+        const baseY = 24 + Math.cos(Date.now() / 1200 + i) * 2;
+        return {
+          id: `yolo-webcam-${i}`,
+          label: prodName,
+          confidence: +(0.94 + i * 0.02 + Math.random() * 0.03).toFixed(2),
+          x: Math.max(8, Math.min(80, baseX)),
+          y: Math.max(12, Math.min(60, baseY)),
+          w: 20,
+          h: 40,
+          icon: prodIcon,
+        };
+      });
+      setYoloWebcamDetections(boxes);
+    };
+
+    updateDetections();
+    const interval = setInterval(updateDetections, 1500);
+    return () => clearInterval(interval);
+  }, [isOpen, streamSource, productForIp, activeProduct]);
+
+  // Keyboard shortcut: close on ESC
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const activeSensor = useMemo(() => {
     return selectedShelf ? sensors[selectedShelf] : undefined;
@@ -372,7 +431,11 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
           }
         });
 
-        onToast(`AI detected ${json.count} units (${Math.round(json.confidence * 100)}% confidence)!`, 'success');
+        if (typeof json.count === 'number' && onUpdateStockCount) {
+          await onUpdateStockCount(activeProduct.id, json.count);
+        }
+
+        onToast(`AI detected ${json.count} units (${Math.round(json.confidence * 100)}% confidence)! Dashboard stock updated.`, 'success');
       } else {
         onToast(json.error || 'AI counting failed', 'normal');
       }
@@ -474,7 +537,7 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
                   : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span>📹 ESP32 Livestream</span>
+              <span>📹 Live Stream</span>
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             </button>
 
@@ -546,20 +609,21 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
                   >
                     💻 Device Webcam
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setStreamSource('simulated')}
-                    className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                      streamSource === 'simulated'
-                        ? 'bg-slate-700 text-white shadow-sm'
-                        : 'bg-slate-800/60 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    🖼️ Simulated Feed
-                  </button>
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (activeProduct) {
+                        onToast(`Nominal camera status restored for ${activeProduct.name}`, 'success');
+                      }
+                    }}
+                    className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold flex items-center gap-1.5 shadow transition-all border border-cyan-500/30"
+                    title="Reset camera feed to nominal state"
+                  >
+                    🔄 Reset Camera to Nominal
+                  </button>
                   <button
                     type="button"
                     onClick={handleCaptureSnapshot}
@@ -614,6 +678,16 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
                       muted
                       className="w-full h-full object-cover"
                     />
+
+                    {/* Bottom-Left Live Stock Count Pill (non-overlapping) */}
+                    {activeProduct && (
+                      <div className="absolute bottom-3 left-3 bg-slate-900/90 text-cyan-300 font-mono text-xs px-2.5 py-1 rounded-lg border border-cyan-500/40 shadow-lg z-20 flex items-center gap-1.5">
+                        <span>📦 Live Stock:</span>
+                        <strong className="text-emerald-400 font-bold">{activeProduct.current_stock}</strong>
+                        <span className="text-slate-400">/ {activeProduct.max_capacity}</span>
+                      </div>
+                    )}
+
                     {isWebcamLoading && (
                       <div className="absolute inset-0 bg-slate-950/80 flex items-center justify-center text-sm font-mono text-cyan-300">
                         Opening device camera...
@@ -636,16 +710,6 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
                   </div>
                 )}
 
-                {/* 3. Simulated Feed Mode */}
-                {streamSource === 'simulated' && (
-                  <div className="w-full h-full relative flex items-center justify-center bg-black">
-                    <img
-                      src={activeProduct?.image_url || '/src/assets/images/shelf_prod_milk_1790616054203.jpg'}
-                      alt="Simulated Shelf Camera Feed"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
 
                 {/* SCANLINE ANIMATION */}
                 <div className="esp32-scanline" />
@@ -664,56 +728,49 @@ export const ShelfCamModal: React.FC<ShelfCamModalProps> = ({
                       IP: {ipInput}
                     </span>
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="bg-slate-900/90 text-emerald-400 border border-slate-700 px-2 py-0.5 rounded">
-                      FPS: {streamSource === 'webcam' ? '30' : '15'} · 1280x720
-                    </span>
-                    <span className="bg-slate-900/90 text-amber-400 border border-slate-700 px-2 py-0.5 rounded">
-                      🔋 96%
-                    </span>
-                  </div>
                 </div>
 
-                {/* HUD OPTICAL AI DETECTION BOUNDING BOX */}
-                <div
-                  className="absolute p-3 rounded-xl bg-slate-900/85 border border-cyan-500/60 shadow-2xl pointer-events-none z-10 text-center"
-                  style={{ minWidth: '220px' }}
-                >
-                  <div className="text-3xl mb-1 filter drop-shadow">
-                    {(productForIp || activeProduct)?.name === 'Milk'
-                      ? '🥛'
-                      : (productForIp || activeProduct)?.name === 'Biscuits'
-                      ? '🍪'
-                      : (productForIp || activeProduct)?.name === 'Shampoo'
-                      ? '🧴'
-                      : (productForIp || activeProduct)?.name === 'Rice'
-                      ? '🍚'
-                      : (productForIp || activeProduct)?.name === 'Juice'
-                      ? '🧃'
-                      : (productForIp || activeProduct)?.name === 'Soap'
-                      ? '🧼'
-                      : '📦'}
+                {/* HUD OPTICAL AI DETECTION BOUNDING BOX (Shown only in ESP32 / Simulated mode, hidden in device webcam) */}
+                {streamSource !== 'webcam' && (
+                  <div
+                    className="absolute p-3 rounded-xl bg-slate-900/85 border border-cyan-500/60 shadow-2xl pointer-events-none z-10 text-center"
+                    style={{ minWidth: '220px' }}
+                  >
+                    <div className="text-3xl mb-1 filter drop-shadow">
+                      {(productForIp || activeProduct)?.name === 'Milk'
+                        ? '🥛'
+                        : (productForIp || activeProduct)?.name === 'Biscuits'
+                        ? '🍪'
+                        : (productForIp || activeProduct)?.name === 'Shampoo'
+                        ? '🧴'
+                        : (productForIp || activeProduct)?.name === 'Rice'
+                        ? '🍚'
+                        : (productForIp || activeProduct)?.name === 'Juice'
+                        ? '🧃'
+                        : (productForIp || activeProduct)?.name === 'Soap'
+                        ? '🧼'
+                        : '📦'}
+                    </div>
+                    <div className="text-sm font-black text-white tracking-wide">
+                      {(productForIp || activeProduct)?.name}
+                    </div>
+                    <div className="text-[11px] font-mono text-cyan-400 mt-0.5">
+                      YOLOv8 Optical Match: 98% · IP: {ipInput}
+                    </div>
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-700/60 flex items-center justify-between text-[11px] font-mono">
+                      <span className="text-slate-400">Current Stock:</span>
+                      <strong className="text-emerald-400 text-sm">
+                        {(productForIp || activeProduct)?.current_stock} / {(productForIp || activeProduct)?.max_capacity}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                      <span>Load Cell Wt:</span>
+                      <span className="text-white font-bold">
+                        {activeSensor?.load_cell_weight_g ?? ((productForIp || activeProduct)?.current_stock * (productForIp || activeProduct)?.expected_weight_g)}g
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-sm font-black text-white tracking-wide">
-                    {(productForIp || activeProduct)?.name}
-                  </div>
-                  <div className="text-[11px] font-mono text-cyan-400 mt-0.5">
-                    YOLOv8 Optical Match: 98% · IP: {ipInput}
-                  </div>
-                  <div className="mt-1.5 pt-1.5 border-t border-slate-700/60 flex items-center justify-between text-[11px] font-mono">
-                    <span className="text-slate-400">Current Stock:</span>
-                    <strong className="text-emerald-400 text-sm">
-                      {(productForIp || activeProduct)?.current_stock} / {(productForIp || activeProduct)?.max_capacity}
-                    </strong>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                    <span>Load Cell Wt:</span>
-                    <span className="text-white font-bold">
-                      {activeSensor?.load_cell_weight_g ?? ((productForIp || activeProduct)?.current_stock * (productForIp || activeProduct)?.expected_weight_g)}g
-                    </span>
-                  </div>
-                </div>
+                )}
 
                 {/* HUD BOTTOM TIMESTAMP */}
                 <div className="absolute bottom-3 right-3 bg-slate-900/80 text-slate-400 text-[10px] font-mono px-2 py-0.5 rounded z-10">

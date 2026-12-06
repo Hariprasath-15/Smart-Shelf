@@ -282,6 +282,7 @@ export default function App() {
           metrics={metrics}
           onCreateProduct={handleCreateProduct}
           onDeleteProduct={handleDeleteProduct}
+          onUpdateProduct={handleUpdateProduct}
           onRestockProduct={handleRestockProduct}
           onRestockAllProducts={handleRestockAllProducts}
           onRelocateProduct={handleRelocateProduct}
